@@ -17,7 +17,7 @@ public static partial class TelemetryPrivacy
     private static readonly string[] Fields =
     {
         "password", "secret", "token", "api_key", "apikey", "access_token", "refresh_token",
-        "private_key", "accessToken", "refreshToken", "privateKey", "clientSecret", "passwd", "card_number", "credit_card", "cvv", "cvc", "pin", "expiry",
+        "private_key", "reference_key", "accessToken", "refreshToken", "privateKey", "referenceKey", "clientSecret", "passwd", "card_number", "credit_card", "cvv", "cvc", "pin", "expiry",
         "phone", "bearer", "session_id", "otp", "verification_code", "authorization", "cookie",
         "ssn", "client_secret", "x_api_key", "set_cookie", "proxy_authorization"
     };
@@ -251,7 +251,7 @@ public static partial class TelemetryPrivacy
         output = Regex.Replace(output, pem, Redacted, IgnoreCase, MatchTimeout);
         output = Regex.Replace(output, "\\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\\s*:\\s*[^\\r\\n]*", "$1: [REDACTED]", IgnoreCase, MatchTimeout);
         output = Regex.Replace(output, "\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/-]{6,}", "$1 [REDACTED]", IgnoreCase, MatchTimeout);
-        output = Regex.Replace(output, "\\bdbundle_(?:proj|mem|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\\b", Redacted, RegexOptions.None, MatchTimeout);
+        output = Regex.Replace(output, "\\bdbundle_(?:proj|mem|sec|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\\b", Redacted, RegexOptions.None, MatchTimeout);
         foreach (var pattern in FieldPatterns)
         {
             output = pattern.Replace(output, "$1$2[REDACTED]");

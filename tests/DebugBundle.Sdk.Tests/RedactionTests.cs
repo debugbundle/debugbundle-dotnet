@@ -8,6 +8,13 @@ namespace DebugBundle.Sdk.Tests;
 public sealed class RedactionTests
 {
     [Fact]
+    public void Private_Source_Credentials_Are_Masked()
+    {
+        Assert.Equal("source [REDACTED]", TelemetryPrivacy.Protect("source dbundle_sec_SYNTHETIC_SECRET"));
+        Assert.Equal("referenceKey=[REDACTED]", TelemetryPrivacy.Protect("referenceKey=" + new string('2', 64)));
+    }
+
+    [Fact]
     public void Repeated_Privacy_Protection_Does_Not_Rebuild_Mandatory_Patterns()
     {
         const string input = "ordinary application failure";
