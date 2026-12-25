@@ -6,6 +6,7 @@
 
 - Expand mandatory telemetry privacy redaction to cover database/broker connection strings, provider tokens, RSA PEM private keys, acronym-style compound sensitive keys, valid SSNs, and percent-encoded assignments, verified against the updated privacy conformance corpus.
 - Harden ASP.NET Core request-capture middleware, suppression loop memory bounds, and caller-owned `HttpClient` transport safety.
+- Update `DebugBundle.Log4Net` dependency `log4net` to `3.6.0` to resolve NuGet security advisories.
 
 ## [2.3.0] - 2026-12-13
 
