@@ -115,7 +115,8 @@ public sealed class RedactionTests
                 "sk_live_" + "1234567890abcdef123456"),
             ["block_note"] = "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIBOgIBAAJBALe\n-----END " + "RSA PRIVATE KEY-----",
             ["applicant_note"] = "applicant 123-45-6789; invalid 000-12-3456, 666-12-3456, 900-12-3456, 123-00-4567, 123-45-0000, order-123-45-6789",
-            ["pct"] = "100% done; user_password%3DSYNTHETIC_SECRET; route%3Dcheckout"
+            ["pct"] = "100% done; user_password%3DSYNTHETIC_SECRET; route%3Dcheckout",
+            ["nested_label"] = "System.ArgumentException: password=SYNTHETIC_SECRET"
         };
 
         var safe = Assert.IsType<Dictionary<string, object?>>(TelemetryPrivacy.Protect(input));
@@ -128,6 +129,7 @@ public sealed class RedactionTests
         Assert.Equal("[REDACTED]", safe["block_note"]);
         Assert.Equal("applicant [REDACTED]; invalid 000-12-3456, 666-12-3456, 900-12-3456, 123-00-4567, 123-45-0000, order-123-45-6789", safe["applicant_note"]);
         Assert.Equal("100% done; user_password=[REDACTED]; route%3Dcheckout", safe["pct"]);
+        Assert.Equal("System.ArgumentException: password=[REDACTED]", safe["nested_label"]);
 
         var redactor = new DebugBundleRedactor();
         var redacted = Assert.IsType<Dictionary<string, object?>>(redactor.Redact(new Dictionary<string, object?>

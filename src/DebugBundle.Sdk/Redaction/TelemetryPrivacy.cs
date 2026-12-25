@@ -319,24 +319,40 @@ public static partial class TelemetryPrivacy
         output = DebugBundleTokenPattern.Replace(output, Redacted);
         output = ProviderTokenPattern.Replace(output, Redacted);
         output = SsnPattern.Replace(output, Redacted);
-        if (output.IndexOf('=') >= 0 || output.IndexOf(':') >= 0)
-        {
-            output = GenericAssignmentPattern.Replace(output, match =>
-            {
-                var rawVal = match.Groups[3].Value;
-                if (rawVal is Redacted or "\"[REDACTED]\"" or "'[REDACTED]'" or "%5BREDACTED%5D")
-                {
-                    return match.Value;
-                }
-                var lhs = match.Groups[1].Value;
-                if (SensitiveKey(lhs, work) || ExactSensitiveKey(lhs, work))
-                {
-                    return lhs + match.Groups[2].Value + Redacted;
-                }
-                return match.Value;
-            });
-        }
+        output = ScrubGenericAssignments(output, work);
         return CardPattern.Replace(output, match => ValidCard(match.Value) ? Redacted : match.Value);
+    }
+
+    private static string ScrubGenericAssignments(string text, Work work)
+    {
+        if (text.IndexOf('=') < 0 && text.IndexOf(':') < 0) return text;
+        var offset = 0;
+        var lastWritten = 0;
+        StringBuilder? output = null;
+        while (offset < text.Length)
+        {
+            var match = GenericAssignmentPattern.Match(text, offset);
+            if (!match.Success) break;
+            var lhs = match.Groups[1].Value;
+            var sep = match.Groups[2];
+            var rawVal = match.Groups[3].Value;
+            var alreadyRedacted = rawVal is Redacted or "\"[REDACTED]\"" or "'[REDACTED]'" or "%5BREDACTED%5D";
+            if (!alreadyRedacted && (SensitiveKey(lhs, work) || ExactSensitiveKey(lhs, work)))
+            {
+                output ??= new StringBuilder(text.Length);
+                output.Append(text, lastWritten, match.Index - lastWritten);
+                output.Append(lhs).Append(sep.Value).Append(Redacted);
+                lastWritten = match.Index + match.Length;
+                offset = lastWritten;
+            }
+            else
+            {
+                offset = sep.Index + sep.Length;
+            }
+        }
+        if (output is null) return text;
+        output.Append(text, lastWritten, text.Length - lastWritten);
+        return output.ToString();
     }
 
     private static bool ValidCard(string value)
