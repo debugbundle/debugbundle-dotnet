@@ -43,6 +43,7 @@ public sealed class DebugBundleRedactor
     };
 
     private readonly HashSet<string> _sensitive;
+    private readonly HashSet<string> _sensitiveCanonical;
     private readonly HashSet<string> _exactSensitive;
 
     public DebugBundleRedactor(IEnumerable<string>? additionalFields = null)
@@ -64,6 +65,10 @@ public sealed class DebugBundleRedactor
                 }
             }
         }
+
+        _sensitiveCanonical = new HashSet<string>(
+            _sensitive.Select(Compact),
+            StringComparer.Ordinal);
 
         if (exactFields != null)
         {
@@ -170,18 +175,36 @@ public sealed class DebugBundleRedactor
             return true;
         }
 
-        var compact = new string(key!.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-        if (_sensitive.Contains(compact))
+        var compact = Compact(key!);
+        if (_sensitiveCanonical.Contains(compact))
         {
             return true;
         }
 
-        return SplitSegments(key!).Any(segment => _sensitive.Contains(segment));
+        var segments = SplitSegments(key!).ToList();
+        for (var start = 0; start < segments.Count; start++)
+        {
+            var combined = new StringBuilder();
+            for (var end = start; end < segments.Count; end++)
+            {
+                combined.Append(segments[end]);
+                if (_sensitiveCanonical.Contains(combined.ToString()))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
+
+    private static string Compact(string key) =>
+        new(key.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     private static IEnumerable<string> SplitSegments(string key)
     {
-        var normalized = Regex.Replace(key.Trim(), "([a-z0-9])([A-Z])", "$1_$2");
+        var normalized = Regex.Replace(key.Trim(), "([A-Z]+)([A-Z][a-z])", "$1_$2");
+        normalized = Regex.Replace(normalized, "([a-z0-9])([A-Z])", "$1_$2");
         var current = new StringBuilder();
         foreach (var ch in normalized)
         {

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-25
+
+- Expand mandatory telemetry privacy redaction to cover database/broker connection strings, provider tokens, RSA PEM private keys, acronym-style compound sensitive keys, valid SSNs, and percent-encoded assignments, verified against the updated privacy conformance corpus.
+- Harden ASP.NET Core request-capture middleware, suppression loop memory bounds, and caller-owned `HttpClient` transport safety.
+
 ## [2.3.0] - 2026-12-13
 
 - Add server-side security decisions with an identity-free mode. Redact security source secrets and reference keys in telemetry.

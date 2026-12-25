@@ -1,10 +1,13 @@
+using System.Collections;
 using DebugBundle;
 using DebugBundle.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Primitives;
 
 namespace DebugBundle.AspNetCore.Tests;
 
@@ -58,5 +61,114 @@ public sealed class MiddlewareTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => server.CreateClient().GetAsync("/boom"));
         Assert.Single(fakeClient.Exceptions);
+    }
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(503)]
+    [InlineData(429)]
+    public async Task Middleware_Captures_NonThrowing_Failure_When_Response_HasStarted(int statusCode)
+    {
+        var transport = new EvidenceTransport();
+        using var client = DebugBundleClient.Create(new DebugBundleOptions
+        {
+            ProjectMode = DebugBundleProjectMode.LocalOnly,
+            Transport = transport,
+            BatchSize = 10,
+            FlushInterval = TimeSpan.FromHours(1)
+        });
+        var hasStartedObserved = false;
+        var middleware = new DebugBundleMiddleware(async ctx =>
+        {
+            ctx.Response.StatusCode = statusCode;
+            await ctx.Response.WriteAsync("flushed failure body");
+            hasStartedObserved = ctx.Response.HasStarted;
+        }, client);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
+        httpContext.Request.Method = "POST";
+        httpContext.Request.Path = "/api/checkout";
+        httpContext.Request.QueryString = new QueryString("?step=pay");
+
+        await middleware.InvokeAsync(httpContext);
+        await client.FlushAsync();
+
+        Assert.True(hasStartedObserved);
+        var captured = Assert.Single(transport.Events, item => item.EventType == "request_event");
+        Assert.Equal(statusCode, captured.Payload["response_status"]);
+        Assert.Equal("POST", captured.Payload["method"]);
+        Assert.Equal("/api/checkout", captured.Payload["path"]);
+    }
+
+    [Fact]
+    public async Task Middleware_Defers_Header_And_Query_Dictionary_Allocations_On_Routine_200_Requests()
+    {
+        var transport = new EvidenceTransport();
+        using var client = DebugBundleClient.Create(new DebugBundleOptions
+        {
+            ProjectMode = DebugBundleProjectMode.LocalOnly,
+            Transport = transport,
+            BatchSize = 10,
+            FlushInterval = TimeSpan.FromHours(1)
+        });
+        var middleware = new DebugBundleMiddleware(ctx =>
+        {
+            ctx.Response.StatusCode = 200;
+            return Task.CompletedTask;
+        }, client);
+
+        var query = new TrackingQueryCollection(new Dictionary<string, StringValues> { ["page"] = "1", ["sort"] = "asc" });
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = "GET";
+        httpContext.Request.Path = "/health";
+        httpContext.Request.QueryString = new QueryString("?page=1&sort=asc");
+        httpContext.Features.Set<IQueryFeature>(new QueryFeature(query));
+
+        await middleware.InvokeAsync(httpContext);
+        await client.FlushAsync();
+
+        Assert.Equal(0, query.Enumerations);
+        Assert.Empty(transport.Events);
+
+        // Confirm a 500 request DOES materialize and capture the query map.
+        var failingMiddleware = new DebugBundleMiddleware(ctx =>
+        {
+            ctx.Response.StatusCode = 500;
+            return Task.CompletedTask;
+        }, client);
+        await failingMiddleware.InvokeAsync(httpContext);
+        await client.FlushAsync();
+
+        Assert.True(query.Enumerations > 0);
+        var captured = Assert.Single(transport.Events, item => item.EventType == "request_event");
+        Assert.Equal(500, captured.Payload["response_status"]);
+    }
+
+    private sealed class StartedResponseFeature : IHttpResponseFeature
+    {
+        public int StatusCode { get; set; } = 200;
+        public string? ReasonPhrase { get; set; }
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+        public Stream Body { get; set; } = new MemoryStream();
+        public bool HasStarted => true;
+        public void OnStarting(Func<object, Task> callback, object state) { }
+        public void OnCompleted(Func<object, Task> callback, object state) { }
+    }
+
+    private sealed class TrackingQueryCollection(Dictionary<string, StringValues> backing) : IQueryCollection
+    {
+        public int Enumerations { get; private set; }
+        public StringValues this[string key] => backing.TryGetValue(key, out var value) ? value : StringValues.Empty;
+        public int Count => backing.Count;
+        public ICollection<string> Keys => backing.Keys;
+        public bool ContainsKey(string key) => backing.ContainsKey(key);
+        public bool TryGetValue(string key, out StringValues value) => backing.TryGetValue(key, out value);
+        public IEnumerator<KeyValuePair<string, StringValues>> GetEnumerator()
+        {
+            Enumerations++;
+            return backing.GetEnumerator();
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

@@ -20,7 +20,10 @@ public sealed class HttpEventTransport : IEventTransport, IDisposable
         _httpClient = httpClient ?? new HttpClient();
         _ownsClient = httpClient == null;
         _timeout = timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(5) : timeout;
-        _httpClient.Timeout = _timeout;
+        if (_ownsClient)
+        {
+            _httpClient.Timeout = _timeout;
+        }
     }
 
     public async Task<EventTransportResult> SendAsync(EventTransportRequest request, CancellationToken cancellationToken = default)

@@ -63,6 +63,24 @@ public sealed class SuppressionAndBackoffTests
     }
 
     [Fact]
+    public void LoopStorm_Caps_RecentSeen_Memory_Once_LoopMode_Activates()
+    {
+        var tracker = new SuppressionTracker();
+        var now = DateTimeOffset.UtcNow;
+        var admitted = 0;
+        for (var index = 0; index < 2_000; index++)
+        {
+            if (tracker.ShouldCapture("loop-storm", now.AddTicks(index * 10))) admitted++;
+        }
+
+        Assert.Equal(3, admitted);
+        Assert.Equal(0, tracker.RecentSeenCount("loop-storm"));
+        var aggregate = Assert.Single(tracker.DrainAggregates(now.AddSeconds(1)));
+        Assert.Equal(1_997, aggregate.SuppressedCount);
+        Assert.True(aggregate.LoopMode);
+    }
+
+    [Fact]
     public async Task Duplicate_Suppression_Emits_Aggregate()
     {
         var transport = new FakeTransport();

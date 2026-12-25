@@ -90,6 +90,23 @@ public sealed class HttpAcknowledgementTests
         Assert.NotNull(client.LastEventAt);
     }
 
+    [Fact]
+    public async Task Injected_HttpClient_Timeout_Is_Not_Mutated_After_First_Request()
+    {
+        using var handler = new PlannedHandler("{\"accepted\":1,\"rejected\":0,\"errors\":[]}");
+        using var sharedHttp = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(42) };
+        // Issue a real request first so .NET freezes sharedHttp.Timeout (mutating it would throw InvalidOperationException).
+        using var initial = await sharedHttp.PostAsync("https://example.invalid/warmup", new StringContent("{}"));
+        Assert.Equal(HttpStatusCode.Accepted, initial.StatusCode);
+
+        using var transport = new HttpEventTransport(new Uri("https://example.invalid/events"), TimeSpan.FromSeconds(5), sharedHttp);
+        using var fetcher = new HttpRemoteConfigFetcher(TimeSpan.FromSeconds(5), sharedHttp);
+
+        Assert.Equal(TimeSpan.FromSeconds(42), sharedHttp.Timeout);
+        var result = await transport.SendAsync(new EventTransportRequest { ProjectToken = "dbundle_proj_test" });
+        Assert.Equal(202, result.StatusCode);
+    }
+
     private sealed class PlannedHandler(string body, string retryAfter = "300") : HttpMessageHandler
     {
         public List<string> Batches { get; } = new();

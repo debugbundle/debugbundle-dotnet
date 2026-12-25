@@ -96,6 +96,56 @@ public sealed class RedactionTests
     }
 
     [Fact]
+    public void Redacts_Connection_Strings_Provider_Tokens_Pem_Ssn_And_Acronym_Keys()
+    {
+        var input = new Dictionary<string, object?>
+        {
+            ["pg"] = "postgres://admin:SYNTHETIC_SECRET@db.internal:5432/app?sslmode=require",
+            ["redis"] = "redis://:SYNTHETIC_SECRET@cache.internal:6379/0",
+            ["mongo"] = "mongodb://root:SYNTHETIC_SECRET@mongo.internal:27017/app",
+            ["mysql"] = "mysql://app:SYNTHETIC_SECRET@mysql.internal:3306/app",
+            ["amqp"] = "amqp://guest:SYNTHETIC_SECRET@mq.internal:5672/vhost",
+            ["provider_note"] = string.Join(" ",
+                "user_password=SYNTHETIC_SECRET",
+                "dbundle_whsec_SYNTHETIC_SECRET",
+                "dbundle_asec_SYNTHETIC_SECRET",
+                "AKIA" + "IOSFODNN7EXAMPLE",
+                "ghp_" + "1234567890abcdefghijklmnopqrstuvwxyz",
+                "xoxb-" + "1234567890-abcdefghij",
+                "sk_live_" + "1234567890abcdef123456"),
+            ["block_note"] = "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIBOgIBAAJBALe\n-----END " + "RSA PRIVATE KEY-----",
+            ["applicant_note"] = "applicant 123-45-6789; invalid 000-12-3456, 666-12-3456, 900-12-3456, 123-00-4567, 123-45-0000, order-123-45-6789",
+            ["pct"] = "100% done; user_password%3DSYNTHETIC_SECRET; route%3Dcheckout"
+        };
+
+        var safe = Assert.IsType<Dictionary<string, object?>>(TelemetryPrivacy.Protect(input));
+        Assert.Equal("postgres://REDACTED@db.internal:5432/app?sslmode=require", safe["pg"]);
+        Assert.Equal("redis://REDACTED@cache.internal:6379/0", safe["redis"]);
+        Assert.Equal("mongodb://REDACTED@mongo.internal:27017/app", safe["mongo"]);
+        Assert.Equal("mysql://REDACTED@mysql.internal:3306/app", safe["mysql"]);
+        Assert.Equal("amqp://REDACTED@mq.internal:5672/vhost", safe["amqp"]);
+        Assert.Equal("user_password=[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]", safe["provider_note"]);
+        Assert.Equal("[REDACTED]", safe["block_note"]);
+        Assert.Equal("applicant [REDACTED]; invalid 000-12-3456, 666-12-3456, 900-12-3456, 123-00-4567, 123-45-0000, order-123-45-6789", safe["applicant_note"]);
+        Assert.Equal("100% done; user_password=[REDACTED]; route%3Dcheckout", safe["pct"]);
+
+        var redactor = new DebugBundleRedactor();
+        var redacted = Assert.IsType<Dictionary<string, object?>>(redactor.Redact(new Dictionary<string, object?>
+        {
+            ["DBPassword"] = "secret",
+            ["JWTToken"] = "secret",
+            ["HTTPAuthorization"] = "secret",
+            ["SSLPrivateKey"] = "secret",
+            ["status"] = 500
+        }));
+        Assert.Equal(DebugBundleRedactor.RedactedMarker, redacted["DBPassword"]);
+        Assert.Equal(DebugBundleRedactor.RedactedMarker, redacted["JWTToken"]);
+        Assert.Equal(DebugBundleRedactor.RedactedMarker, redacted["HTTPAuthorization"]);
+        Assert.Equal(DebugBundleRedactor.RedactedMarker, redacted["SSLPrivateKey"]);
+        Assert.Equal(500, redacted["status"]);
+    }
+
+    [Fact]
     public void Exact_Key_Redaction_Matches_Shared_Corpus_And_Enforces_Combined_Bounds()
     {
         var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../fixtures/privacy-conformance.json"));

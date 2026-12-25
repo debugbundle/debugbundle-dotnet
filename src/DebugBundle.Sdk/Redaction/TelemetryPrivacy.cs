@@ -17,18 +17,66 @@ public static partial class TelemetryPrivacy
     private static readonly string[] Fields =
     {
         "password", "secret", "token", "api_key", "apikey", "access_token", "refresh_token",
-        "private_key", "reference_key", "accessToken", "refreshToken", "privateKey", "referenceKey", "clientSecret", "passwd", "card_number", "credit_card", "cvv", "cvc", "pin", "expiry",
-        "phone", "bearer", "session_id", "otp", "verification_code", "authorization", "cookie",
-        "ssn", "client_secret", "x_api_key", "set_cookie", "proxy_authorization"
+        "private_key", "reference_key", "authorization", "bearer", "cookie", "session_id",
+        "passwd", "passphrase", "pwd", "credential", "credentials", "basic_auth", "jwt",
+        "csrf", "xsrf", "signing_key", "encryption_key", "master_key", "ssh_key", "pem",
+        "keystore", "keychain", "recovery_code", "backup_code", "ssn", "credit_card",
+        "card_number", "cvv", "cvc", "pin", "expiry", "phone", "telephone", "otp",
+        "verification_code", "iban", "routing_number", "account_number", "bank_account",
+        "passport", "drivers_license", "connection_string", "database_url", "dsn",
+        "redis_url", "mongo_uri", "client_secret", "x_api_key", "set_cookie",
+        "proxy_authorization"
     };
     private const RegexOptions IgnoreCase = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(100);
-    // The fixed field set exceeds the runtime's small static Regex cache. Retain
-    // its immutable patterns once; caller-specific rules remain operation-owned.
-    private static readonly Regex[] FieldPatterns = Fields.Select(FieldPattern).ToArray();
-    private static Regex FieldPattern(string field) => new("\\b(" + Regex.Escape(field) + ")\\b([\"']?\\s*[:=]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s&,;]+)", IgnoreCase, MatchTimeout);
-    // Identifier boundaries redact `tag=secret` while preserving `tag_name=script` and `x-tag-name=script`.
-    private static Regex ExactFieldPattern(string field) => new("(?<![A-Za-z0-9_-])(" + Regex.Escape(field.Trim()) + ")(?![A-Za-z0-9_-])([\"']?\\s*[:=]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s&,;]+)", IgnoreCase, MatchTimeout);
+    private static readonly Regex AcronymBoundary = new("([A-Z]+)([A-Z][a-z])", RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex CamelBoundary = new("([a-z0-9])([A-Z])", RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex NonAlnum = new("[^a-z0-9]+", RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex PemPattern = new(
+        "-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----",
+        IgnoreCase, MatchTimeout);
+    private static readonly Regex PemStartPattern = new(
+        "-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----",
+        IgnoreCase, MatchTimeout);
+    private static readonly Regex HeaderPattern = new("\\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\\s*:\\s*[^\\r\\n]*", IgnoreCase, MatchTimeout);
+    private static readonly Regex BearerPattern = new("\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/-]{4,}={0,2}(?![A-Za-z0-9._~+/=-])", IgnoreCase, MatchTimeout);
+    private static readonly Regex DebugBundleTokenPattern = new(
+        "\\bdbundle_(?:proj|mem|sec|probe|agent|invite|org_invite|org_transfer|whsec|asec)_[A-Za-z0-9_-]+\\b",
+        RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex ProviderTokenPattern = new(
+        "\\b(?:"
+        + "eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}"
+        + "|(?:AKIA|ASIA)[0-9A-Z]{16}"
+        + "|(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}|whsec_[0-9A-Za-z]{16,}"
+        + "|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}"
+        + "|sk-(?:proj-|ant-)[A-Za-z0-9_-]{20,}"
+        + "|AIza[0-9A-Za-z_-]{35}"
+        + "|xox[bpears]-[0-9A-Za-z-]{10,}"
+        + "|SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}"
+        + "|sbp_[a-f0-9]{40}"
+        + "|re_[A-Za-z0-9_]{20,}"
+        + "|npm_[A-Za-z0-9]{36}|pypi-[A-Za-z0-9_-]{20,}"
+        + ")\\b",
+        RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex SsnPattern = new(
+        "(?<![A-Za-z0-9_-])(?!000|666|9\\d{2})\\d{3}-(?!00)\\d{2}-(?!0000)\\d{4}(?![A-Za-z0-9_-])",
+        RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex UrlPattern = new(
+        "\\b(?:https?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\\+srv)?|rediss?|amqps?|s?ftp|wss?)://[^\\s<>\"']+",
+        IgnoreCase, MatchTimeout);
+    private static readonly Regex CardPattern = new(
+        "(?<![A-Za-z0-9_-])(?:[0-9][ -]?){12,18}[0-9](?![A-Za-z0-9_-])",
+        RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex PercentEncodedAssignmentPattern = new(
+        "(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})%3([adAD])((?:%[0-9A-Fa-f]{2}|[^\\s&,;])+)",
+        RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex GenericAssignmentPattern = new(
+        "(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})([\"']?\\s*[:=]\\s*)(\"(?:\\\\.|[^\"])*\"|'(?:\\\\.|[^'])*'|[^\\s&,;]+)",
+        RegexOptions.CultureInvariant, MatchTimeout);
+    private static readonly Regex MalformedLabelPattern = new(
+        "(?:password|token|secret|authorization|cookie|api_key|apikey)[\"']?\\s*[:=]",
+        IgnoreCase, MatchTimeout);
+    private static readonly HashSet<string> DefaultCanonicalKeys = new(Fields.Select(Canonical), StringComparer.Ordinal);
 
     public static object? Protect(object? value, IEnumerable<string>? additionalFields = null)
         => Protect(value, additionalFields, exactFields: null);
@@ -59,18 +107,16 @@ public static partial class TelemetryPrivacy
         public int Bytes;
         public readonly HashSet<object> Seen = new(ReferenceComparer.Instance);
         public readonly HashSet<string> Keys;
-        public readonly Regex[] ExtraPatterns;
         public readonly HashSet<string> ExactKeys;
-        public readonly Regex[] ExactPatterns;
 
         public Work(string[] extra, string[] exact)
         {
-            ExtraPatterns = extra.Length == 0 ? Array.Empty<Regex>() : extra.Select(FieldPattern).ToArray();
-            Keys = new HashSet<string>(Fields.Concat(extra).Select(Canonical), StringComparer.Ordinal);
+            Keys = extra.Length == 0
+                ? DefaultCanonicalKeys
+                : new HashSet<string>(DefaultCanonicalKeys.Concat(extra.Select(Canonical)), StringComparer.Ordinal);
             ExactKeys = exact.Length == 0
                 ? EmptyExactKeys
                 : new HashSet<string>(exact.Select(field => AsciiLower(field.Trim())), StringComparer.Ordinal);
-            ExactPatterns = exact.Length == 0 ? Array.Empty<Regex>() : exact.Select(ExactFieldPattern).ToArray();
         }
     }
 
@@ -107,17 +153,21 @@ public static partial class TelemetryPrivacy
         public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
     }
 
-    private static string Canonical(string value) => Regex.Replace(value.ToLowerInvariant(), "[^a-z0-9]", string.Empty);
+    private static string Canonical(string value) => NonAlnum.Replace(value.ToLowerInvariant(), string.Empty);
 
     private static bool SensitiveKey(string key, Work work)
     {
-        var segments = Regex.Split(Regex.Replace(key, "([a-z0-9])([A-Z])", "$1_$2").ToLowerInvariant(), "[^a-z0-9]+");
+        var normalized = AcronymBoundary.Replace(key.Trim(), "$1_$2");
+        normalized = CamelBoundary.Replace(normalized, "$1_$2").ToLowerInvariant();
+        var segments = NonAlnum.Split(normalized);
         for (var start = 0; start < segments.Length; start++)
         {
+            if (segments[start].Length == 0) continue;
             var combined = new StringBuilder();
             for (var end = start; end < segments.Length; end++)
             {
-                combined.Append(Canonical(segments[end]));
+                if (segments[end].Length == 0) continue;
+                combined.Append(segments[end]);
                 if (work.Keys.Contains(combined.ToString())) return true;
             }
         }
@@ -234,7 +284,7 @@ public static partial class TelemetryPrivacy
         }
         var cleaned = ScrubText(text, work);
         if (cleaned == text && (text.StartsWith("{", StringComparison.Ordinal) || text.StartsWith("[", StringComparison.Ordinal)) &&
-            Regex.IsMatch(text, "(?:password|token|secret|authorization|cookie)[\"']?\\s*[:=]", IgnoreCase, MatchTimeout))
+            MalformedLabelPattern.IsMatch(text))
         {
             return Redacted;
         }
@@ -243,35 +293,50 @@ public static partial class TelemetryPrivacy
 
     private static string ScrubText(string text, Work work, bool scanUrls = true)
     {
-        const string pem = "-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----";
-        if (Regex.IsMatch(text, "-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", IgnoreCase, MatchTimeout) &&
-            !Regex.IsMatch(text, pem, IgnoreCase, MatchTimeout)) return Redacted;
-        var output = Regex.IsMatch(text, "(?:password|token|secret|authorization|cookie)%3[ad]", IgnoreCase, MatchTimeout)
-            ? Uri.UnescapeDataString(text) : text;
-        output = Regex.Replace(output, pem, Redacted, IgnoreCase, MatchTimeout);
-        output = Regex.Replace(output, "\\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\\s*:\\s*[^\\r\\n]*", "$1: [REDACTED]", IgnoreCase, MatchTimeout);
-        output = Regex.Replace(output, "\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/-]{6,}", "$1 [REDACTED]", IgnoreCase, MatchTimeout);
-        output = Regex.Replace(output, "\\bdbundle_(?:proj|mem|sec|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\\b", Redacted, RegexOptions.None, MatchTimeout);
-        foreach (var pattern in FieldPatterns)
+        if (PemStartPattern.IsMatch(text) && !PemPattern.IsMatch(text)) return Redacted;
+        var output = text;
+        if (output.IndexOf('%') >= 0)
         {
-            output = pattern.Replace(output, "$1$2[REDACTED]");
+            output = PercentEncodedAssignmentPattern.Replace(output, match =>
+            {
+                var lhs = match.Groups[1].Value;
+                if (!SensitiveKey(lhs, work) && !ExactSensitiveKey(lhs, work)) return match.Value;
+                var sep = string.Equals(match.Groups[2].Value, "a", StringComparison.OrdinalIgnoreCase) ? ":" : "=";
+                return lhs + sep + Redacted;
+            });
         }
-        foreach (var pattern in work.ExtraPatterns)
+        if (scanUrls && output.IndexOf("://", StringComparison.Ordinal) >= 0)
         {
-            output = pattern.Replace(output, "$1$2[REDACTED]");
+            output = UrlPattern.Replace(output, match =>
+            {
+                var raw = match.Value.TrimEnd(')', '.', ',', ';');
+                return ScrubUrl(raw, work) + match.Value.Substring(raw.Length);
+            });
         }
-        foreach (var pattern in work.ExactPatterns)
+        output = PemPattern.Replace(output, Redacted);
+        output = HeaderPattern.Replace(output, "$1: [REDACTED]");
+        output = BearerPattern.Replace(output, "$1 [REDACTED]");
+        output = DebugBundleTokenPattern.Replace(output, Redacted);
+        output = ProviderTokenPattern.Replace(output, Redacted);
+        output = SsnPattern.Replace(output, Redacted);
+        if (output.IndexOf('=') >= 0 || output.IndexOf(':') >= 0)
         {
-            output = pattern.Replace(output, "$1$2[REDACTED]");
+            output = GenericAssignmentPattern.Replace(output, match =>
+            {
+                var rawVal = match.Groups[3].Value;
+                if (rawVal is Redacted or "\"[REDACTED]\"" or "'[REDACTED]'" or "%5BREDACTED%5D")
+                {
+                    return match.Value;
+                }
+                var lhs = match.Groups[1].Value;
+                if (SensitiveKey(lhs, work) || ExactSensitiveKey(lhs, work))
+                {
+                    return lhs + match.Groups[2].Value + Redacted;
+                }
+                return match.Value;
+            });
         }
-        output = Regex.Replace(output, "(?<![A-Za-z0-9_-])(?:[0-9][ -]?){12,18}[0-9](?![A-Za-z0-9_-])",
-            match => ValidCard(match.Value) ? Redacted : match.Value, RegexOptions.None, MatchTimeout);
-        if (!scanUrls) return output;
-        return Regex.Replace(output, "\\bhttps?://[^\\s<>\"']+", match =>
-        {
-            var raw = match.Value.TrimEnd(')', '.', ',', ';');
-            return ScrubUrl(raw, work) + match.Value.Substring(raw.Length);
-        }, IgnoreCase, MatchTimeout);
+        return CardPattern.Replace(output, match => ValidCard(match.Value) ? Redacted : match.Value);
     }
 
     private static bool ValidCard(string value)
@@ -295,19 +360,35 @@ public static partial class TelemetryPrivacy
         var output = new StringBuilder(uri.Scheme).Append("://");
         if (uri.UserInfo.Length > 0) output.Append("REDACTED@");
         output.Append(uri.Host);
-        if (!uri.IsDefaultPort) output.Append(':').Append(uri.Port);
+        if (!uri.IsDefaultPort && uri.Port > 0) output.Append(':').Append(uri.Port);
         output.Append(uri.AbsolutePath.Length == 0 ? "/" : uri.AbsolutePath);
         if (uri.Query.Length > 1)
         {
-            var pairs = uri.Query.Substring(1).Split('&').Select(pair =>
+            var pairs = new List<string>();
+            foreach (var pair in uri.Query.Substring(1).Split('&'))
             {
                 var parts = pair.Split(new[] { '=' }, 2);
-                var key = Uri.UnescapeDataString(parts[0]);
-                var value = parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : string.Empty;
-                if (key.Length > 128 || ScrubText(key, work, false) != key) return null;
-                return Uri.EscapeDataString(key) + "=" + Uri.EscapeDataString(SensitiveKey(key, work) || ExactSensitiveKey(key, work) || ScrubText(value, work, false) != value ? Redacted : value);
-            }).Where(pair => pair is not null);
-            output.Append('?').Append(string.Join("&", pairs));
+                string key;
+                string value;
+                try
+                {
+                    key = Uri.UnescapeDataString(parts[0]);
+                    value = parts.Length == 2 ? Uri.UnescapeDataString(parts[1]) : string.Empty;
+                }
+                catch (UriFormatException)
+                {
+                    return Redacted;
+                }
+                if (key.Length > 128 || ScrubText(key, work, false) != key) continue;
+                var scrubbedValue = SensitiveKey(key, work) || ExactSensitiveKey(key, work) || ScrubText(value, work, false) != value
+                    ? Redacted
+                    : value;
+                pairs.Add(Uri.EscapeDataString(key) + "=" + Uri.EscapeDataString(scrubbedValue));
+            }
+            if (pairs.Count > 0)
+            {
+                output.Append('?').Append(string.Join("&", pairs));
+            }
         }
         return output.ToString();
     }

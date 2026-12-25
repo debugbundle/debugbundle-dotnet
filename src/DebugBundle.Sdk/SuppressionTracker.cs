@@ -19,6 +19,14 @@ internal sealed class SuppressionTracker
 
     internal int TrackedCount { get { lock (_sync) return _states.Count; } }
 
+    internal int RecentSeenCount(string fingerprint)
+    {
+        lock (_sync)
+        {
+            return _states.TryGetValue(fingerprint, out var state) ? state.RecentSeen.Count : 0;
+        }
+    }
+
     public bool ShouldCapture(string fingerprint, DateTimeOffset now)
     {
         if (!Monitor.TryEnter(_sync)) return true;
@@ -50,11 +58,15 @@ internal sealed class SuppressionTracker
             }
 
             state.LastSeen = now;
-            state.RecentSeen.Add(now);
-            state.RecentSeen.RemoveAll(value => value < now - LoopWindow);
-            if (state.RecentSeen.Count > LoopThreshold)
+            if (!state.LoopMode)
             {
-                state.LoopMode = true;
+                state.RecentSeen.Add(now);
+                state.RecentSeen.RemoveAll(value => value < now - LoopWindow);
+                if (state.RecentSeen.Count > LoopThreshold)
+                {
+                    state.LoopMode = true;
+                    state.RecentSeen.Clear();
+                }
             }
 
             if (!state.LoopMode && state.Delivered < 3)

@@ -244,16 +244,20 @@ public sealed partial class DebugBundleClient
 
     private static Dictionary<string, object?> BuildRuntimeFacts()
     {
+        var frameworkExtras = new Dictionary<string, object?>
+        {
+            ["gc_server"] = System.Runtime.GCSettings.IsServerGC
+        };
+#if NET8_0_OR_GREATER
+        frameworkExtras["thread_pool_pending_work_items"] = ThreadPool.PendingWorkItemCount;
+#endif
         return new Dictionary<string, object?>
         {
             ["version"] = RuntimeInformation.FrameworkDescription,
             ["platform"] = RuntimeInformation.OSDescription,
             ["arch"] = RuntimeInformation.ProcessArchitecture.ToString(),
             ["pid"] = Process.GetCurrentProcess().Id,
-            ["framework_extras"] = new Dictionary<string, object?>
-            {
-                ["gc_server"] = System.Runtime.GCSettings.IsServerGC
-            }
+            ["framework_extras"] = frameworkExtras
         };
     }
 

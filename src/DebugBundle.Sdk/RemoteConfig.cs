@@ -149,7 +149,10 @@ public sealed class HttpRemoteConfigFetcher : IRemoteConfigFetcher, IDisposable
         _httpClient = httpClient ?? new HttpClient();
         _ownsClient = httpClient == null;
         _timeout = timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(5) : timeout;
-        _httpClient.Timeout = _timeout;
+        if (_ownsClient)
+        {
+            _httpClient.Timeout = _timeout;
+        }
     }
 
     public async Task<RemoteConfigFetchResult> FetchAsync(RemoteConfigFetchRequest request, CancellationToken cancellationToken = default)

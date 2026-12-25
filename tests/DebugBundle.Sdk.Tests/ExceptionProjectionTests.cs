@@ -52,6 +52,19 @@ public sealed class ExceptionProjectionTests
         Assert.Equal(error.HResult, envelope.Context!["exception_hresult"]);
         var summary = Assert.IsType<Dictionary<string, object?>>(envelope.Context["inner_exception"]);
         Assert.Equal("inner token=[REDACTED]", summary["message"]);
+
+        var runtime = Assert.IsType<Dictionary<string, object?>>(envelope.Payload["runtime"]);
+        var extras = Assert.IsType<Dictionary<string, object?>>(runtime["framework_extras"]);
+        Assert.True(extras.ContainsKey("thread_pool_pending_work_items"));
+        Assert.True(Convert.ToInt64(extras["thread_pool_pending_work_items"]) >= 0L);
+
+        // Request events must not carry exception runtime diagnostics.
+        client.CaptureRequest(
+            new DebugBundleRequestInfo { Method = "GET", Path = "/fail" },
+            new DebugBundleResponseInfo { StatusCode = 500, Duration = TimeSpan.FromMilliseconds(5) });
+        await client.FlushAsync();
+        var requestEvent = transport.Batches.SelectMany(batch => batch).Single(item => item.EventType == "request_event");
+        Assert.False(requestEvent.Payload.ContainsKey("runtime"));
     }
 
     [Fact]

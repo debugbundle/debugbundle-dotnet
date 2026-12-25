@@ -5,6 +5,8 @@ public static partial class DebugBundle
     private static readonly object Sync = new();
     private static DebugBundleClient? _client;
     internal static bool CanAdmitLog(DebugBundleLogLevel level) => Current?.CanAdmitLog(level) == true;
+    internal static bool ShouldCaptureRequest(int statusCode, string? requestPath, string? httpMethod) =>
+        Current?.ShouldCaptureRequest(statusCode, requestPath, httpMethod) == true;
     private static bool _taskSchedulerHooked;
     private static bool _appDomainHooked;
     private static bool _consoleErrorHooked;

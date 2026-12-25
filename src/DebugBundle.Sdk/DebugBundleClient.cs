@@ -149,6 +149,9 @@ public sealed partial class DebugBundleClient : IDebugBundleClient, IDebugBundle
         _options.Enabled && level >= _options.LogLevel && ShouldCaptureLogByPolicy(level) &&
         MightAdmit(level >= DebugBundleLogLevel.Error ? 2 : 0, LevelName(level));
 
+    internal bool ShouldCaptureRequest(int statusCode, string? requestPath, string? httpMethod) =>
+        _options.Enabled && _transport != null && ShouldCaptureRequestByPolicy(Math.Max(0, statusCode), requestPath, httpMethod);
+
     internal void CaptureLogWithProjection(string? message, DebugBundleLogLevel level,
         IDictionary<string, object?> context, Exception? exception, Action<DebugBundleEventEnvelope>? projection)
     {
@@ -175,12 +178,13 @@ public sealed partial class DebugBundleClient : IDebugBundleClient, IDebugBundle
         }
         if (!MightAdmit((response?.StatusCode ?? 0) >= 400 ? 2 : 1, "request")) return;
 
+        var requestHeaders = FilterHeaders(request.Headers);
         var payload = new Dictionary<string, object?>
         {
             ["method"] = string.IsNullOrWhiteSpace(request.Method) ? "UNKNOWN" : request.Method,
             ["path"] = string.IsNullOrWhiteSpace(request.Path) ? "/" : request.Path,
             ["query"] = request.Query,
-            ["headers"] = FilterHeaders(request.Headers),
+            ["headers"] = requestHeaders,
             ["response_status"] = Math.Max(0, response?.StatusCode ?? 0),
             ["duration_ms"] = response == null ? 0 : Math.Max(0, (long)response.Duration.TotalMilliseconds)
         };
@@ -194,7 +198,6 @@ public sealed partial class DebugBundleClient : IDebugBundleClient, IDebugBundle
             payload["response_headers"] = FilterHeaders(response.Headers);
         }
 
-        var requestHeaders = FilterHeaders(request.Headers);
         var requestContext = context == null
             ? new Dictionary<string, object?>()
             : SafeContext(context);

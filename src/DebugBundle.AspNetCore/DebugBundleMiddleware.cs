@@ -18,11 +18,17 @@ public sealed class DebugBundleMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         var stopwatch = Stopwatch.StartNew();
+        var probeTriggerToken = context.Request.Headers["X-DebugBundle-Probe-Trigger"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(probeTriggerToken) && context.Request.QueryString.HasValue)
+        {
+            probeTriggerToken = context.Request.Query["_debug_probe"].FirstOrDefault();
+        }
+
         var scopeValues = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["request_id"] = FirstNonEmpty(context.Request.Headers["X-Request-ID"].FirstOrDefault(), context.Request.Headers["X-Correlation-ID"].FirstOrDefault(), context.TraceIdentifier),
             ["trace_id"] = context.Request.Headers["X-DebugBundle-Trace-Id"].FirstOrDefault(),
-            ["probe_trigger_token"] = FirstNonEmpty(context.Request.Headers["X-DebugBundle-Probe-Trigger"].FirstOrDefault(), context.Request.Query["_debug_probe"].FirstOrDefault()),
+            ["probe_trigger_token"] = string.IsNullOrWhiteSpace(probeTriggerToken) ? null : probeTriggerToken,
             ["activity_trace_id"] = Activity.Current?.TraceId.ToString()
         };
 
@@ -36,19 +42,39 @@ public sealed class DebugBundleMiddleware
         catch (Exception exception)
         {
             stopwatch.Stop();
-            _client.CaptureException(exception, BuildEndpointContext(context));
-            _client.CaptureRequest(BuildRequestInfo(context), BuildResponseInfo(context, stopwatch.Elapsed), BuildEndpointContext(context));
+            var endpointContext = BuildEndpointContext(context);
+            _client.CaptureException(exception, endpointContext);
+            if (ShouldCaptureRequest(context))
+            {
+                _client.CaptureRequest(BuildRequestInfo(context), BuildResponseInfo(context, stopwatch.Elapsed), endpointContext);
+            }
             capturedRequest = true;
             throw;
         }
         finally
         {
             stopwatch.Stop();
-            if (!capturedRequest && !context.Response.HasStarted)
+            if (!capturedRequest && ShouldCaptureRequest(context))
             {
                 _client.CaptureRequest(BuildRequestInfo(context), BuildResponseInfo(context, stopwatch.Elapsed), BuildEndpointContext(context));
             }
         }
+    }
+
+    private bool ShouldCaptureRequest(HttpContext context)
+    {
+        var path = context.Request.Path.HasValue ? context.Request.Path.Value! : "/";
+        if (_client is DebugBundleClient client)
+        {
+            return client.ShouldCaptureRequest(context.Response.StatusCode, path, context.Request.Method);
+        }
+
+        if (_client is StaticDebugBundleClient)
+        {
+            return global::DebugBundle.DebugBundle.ShouldCaptureRequest(context.Response.StatusCode, path, context.Request.Method);
+        }
+
+        return true;
     }
 
     private static DebugBundleRequestInfo BuildRequestInfo(HttpContext context)
