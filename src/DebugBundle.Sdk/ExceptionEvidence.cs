@@ -62,7 +62,7 @@ internal sealed class ExceptionEvidence
             if (retainedMessage == null && ReferenceEquals(exception, _retainedInner)) retainedMessage = _retainedInnerMessage;
             var name = exception.GetType().FullName ?? exception.GetType().Name;
             var message = retainedMessage ?? ExceptionProjection.Message(exception);
-            if (retainedMessage == null && !ExceptionProjection.IsBaseGetter(exception, nameof(Exception.Message))) _unsafe = true;
+            if (retainedMessage == null && !ExceptionProjection.IsTrustedMessageGetter(exception)) _unsafe = true;
             string? trace = null;
             if (ExceptionProjection.IsBaseGetter(exception, nameof(Exception.StackTrace)))
             {

@@ -43,10 +43,14 @@ public sealed class DebugBundleMiddleware
         {
             stopwatch.Stop();
             var endpointContext = BuildEndpointContext(context);
-            _client.CaptureException(exception, endpointContext);
-            if (ShouldCaptureRequest(context))
+            var clientStatusCode = ResolveClientErrorStatusCode(context, exception);
+            if (clientStatusCode == null)
             {
-                _client.CaptureRequest(BuildRequestInfo(context), BuildResponseInfo(context, stopwatch.Elapsed), endpointContext);
+                _client.CaptureException(exception, endpointContext);
+            }
+            if (ShouldCaptureRequest(context, clientStatusCode))
+            {
+                _client.CaptureRequest(BuildRequestInfo(context), BuildResponseInfo(context, stopwatch.Elapsed, clientStatusCode), endpointContext);
             }
             capturedRequest = true;
             throw;
@@ -61,17 +65,42 @@ public sealed class DebugBundleMiddleware
         }
     }
 
-    private bool ShouldCaptureRequest(HttpContext context)
+    private static int? ResolveClientErrorStatusCode(HttpContext context, Exception exception)
     {
+        if (exception is BadHttpRequestException badRequest)
+        {
+            return badRequest.StatusCode >= 400 && badRequest.StatusCode < 500
+                ? badRequest.StatusCode
+                : null;
+        }
+
+        if (exception is OperationCanceledException && context.RequestAborted.IsCancellationRequested)
+        {
+            return 499;
+        }
+
+        if (context.Response.HasStarted &&
+            context.Response.StatusCode >= 400 &&
+            context.Response.StatusCode < 500)
+        {
+            return context.Response.StatusCode;
+        }
+
+        return null;
+    }
+
+    private bool ShouldCaptureRequest(HttpContext context, int? statusCodeOverride = null)
+    {
+        var statusCode = statusCodeOverride ?? context.Response.StatusCode;
         var path = context.Request.Path.HasValue ? context.Request.Path.Value! : "/";
         if (_client is DebugBundleClient client)
         {
-            return client.ShouldCaptureRequest(context.Response.StatusCode, path, context.Request.Method);
+            return client.ShouldCaptureRequest(statusCode, path, context.Request.Method);
         }
 
         if (_client is StaticDebugBundleClient)
         {
-            return global::DebugBundle.DebugBundle.ShouldCaptureRequest(context.Response.StatusCode, path, context.Request.Method);
+            return global::DebugBundle.DebugBundle.ShouldCaptureRequest(statusCode, path, context.Request.Method);
         }
 
         return true;
@@ -89,11 +118,11 @@ public sealed class DebugBundleMiddleware
         };
     }
 
-    private static DebugBundleResponseInfo BuildResponseInfo(HttpContext context, TimeSpan duration)
+    private static DebugBundleResponseInfo BuildResponseInfo(HttpContext context, TimeSpan duration, int? statusCodeOverride = null)
     {
         return new DebugBundleResponseInfo
         {
-            StatusCode = context.Response.StatusCode,
+            StatusCode = statusCodeOverride ?? context.Response.StatusCode,
             Duration = duration,
             Headers = context.Response.Headers.ToDictionary(item => item.Key, item => item.Value.ToString(), StringComparer.OrdinalIgnoreCase)
         };

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-30
+
+- ASP.NET Core middleware: skip `CaptureException` for 4xx `BadHttpRequestException`, client-aborted `OperationCanceledException`, and already-started 4xx responses while keeping 5xx `BadHttpRequestException`, non-aborted cancellations, and uncommitted crashes captured.
+- Use a closed allowlist of immutable-string BCL `Message` declaring types (excluding `AggregateException`, `ArgumentOutOfRangeException`, and `ReflectionTypeLoadException`) and catch `AmbiguousMatchException` in `ExceptionProjection` and `ExceptionEvidence`.
+
 ## [2.4.0] - 2026-12-25
 
 - Expand mandatory telemetry privacy redaction to cover database/broker connection strings, provider tokens, RSA PEM private keys, acronym-style compound sensitive keys, valid SSNs, and percent-encoded assignments, verified against the updated privacy conformance corpus.

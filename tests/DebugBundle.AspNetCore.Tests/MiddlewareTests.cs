@@ -145,6 +145,50 @@ public sealed class MiddlewareTests
         Assert.Equal(500, captured.Payload["response_status"]);
     }
 
+    [Fact]
+    public async Task Middleware_Skips_4xx_BadHttpRequestException_And_ClientDisconnects_As_BackendException()
+    {
+        var client = new FakeClient();
+        var badRequestMiddleware = new DebugBundleMiddleware(_ => throw new BadHttpRequestException("Invalid JSON", StatusCodes.Status400BadRequest), client);
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = "POST";
+        httpContext.Request.Path = "/v1/security/events";
+        await Assert.ThrowsAsync<BadHttpRequestException>(() => badRequestMiddleware.InvokeAsync(httpContext));
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var canceledContext = new DefaultHttpContext { RequestAborted = cts.Token };
+        canceledContext.Request.Method = "GET";
+        canceledContext.Request.Path = "/stream";
+        var cancelMiddleware = new DebugBundleMiddleware(_ => throw new OperationCanceledException(cts.Token), client);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => cancelMiddleware.InvokeAsync(canceledContext));
+
+        Assert.Empty(client.Exceptions);
+        Assert.Equal(2, client.Requests.Count);
+        Assert.Equal(400, client.Requests[0].Response!.StatusCode);
+        Assert.Equal(499, client.Requests[1].Response!.StatusCode);
+    }
+
+    [Fact]
+    public async Task Middleware_Still_Captures_5xx_BadHttpRequest_NonAbortedCancel_And_Uncommitted400Crash()
+    {
+        var client = new FakeClient();
+        var bad500 = new DebugBundleMiddleware(_ => throw new BadHttpRequestException("Upstream fail", StatusCodes.Status502BadGateway), client);
+        await Assert.ThrowsAsync<BadHttpRequestException>(() => bad500.InvokeAsync(new DefaultHttpContext()));
+
+        var internalCancel = new DebugBundleMiddleware(_ => throw new OperationCanceledException("httpclient timeout"), client);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => internalCancel.InvokeAsync(new DefaultHttpContext()));
+
+        var uncommittedCrash = new DebugBundleMiddleware(ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            throw new InvalidOperationException("unexpected crash before response commit");
+        }, client);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => uncommittedCrash.InvokeAsync(new DefaultHttpContext()));
+
+        Assert.Equal(3, client.Exceptions.Count);
+    }
+
     private sealed class StartedResponseFeature : IHttpResponseFeature
     {
         public int StatusCode { get; set; } = 200;

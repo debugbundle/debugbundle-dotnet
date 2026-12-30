@@ -1,10 +1,22 @@
 namespace DebugBundle;
 
-// Caller snapshots use only the base Exception getters. Overrides and ToString run on
-// the existing sender after admission; the queue owns only a weak reference to the graph.
+// Caller snapshots use only the base Exception getters and a closed allowlist of
+// immutable-string BCL Message overrides (never AggregateException, ArgumentOutOfRangeException,
+// or user overrides). Full overrides and ToString run on the sender after admission.
 internal static class ExceptionProjection
 {
     private const string Unavailable = "Exception details unavailable";
+    private static readonly HashSet<Type> TrustedMessageDeclaringTypes = new()
+    {
+        typeof(Exception),
+        typeof(ArgumentException),
+        typeof(ArgumentNullException),
+        typeof(ObjectDisposedException),
+        typeof(FileNotFoundException),
+        typeof(FileLoadException),
+        typeof(BadImageFormatException),
+        typeof(TypeLoadException)
+    };
 
     internal static Dictionary<string, object?> Snapshot(Exception exception, bool allowVirtual = false, bool includeInner = true)
     {
@@ -40,15 +52,37 @@ internal static class ExceptionProjection
     {
         try
         {
-            if (!allowVirtual && !IsBaseGetter(exception, nameof(Exception.Message))) return Unavailable;
+            if (!allowVirtual && !IsTrustedMessageGetter(exception)) return Unavailable;
             var message = exception.Message;
             return string.IsNullOrWhiteSpace(message) ? exception.GetType().Name : message;
         }
         catch { return Unavailable; }
     }
 
-    internal static bool IsBaseGetter(Exception exception, string property) =>
-        exception.GetType().GetProperty(property)?.GetMethod?.DeclaringType == typeof(Exception);
+    internal static bool IsBaseGetter(Exception exception, string property)
+    {
+        try
+        {
+            return exception.GetType().GetProperty(property)?.GetMethod?.DeclaringType == typeof(Exception);
+        }
+        catch (System.Reflection.AmbiguousMatchException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsTrustedMessageGetter(Exception exception)
+    {
+        try
+        {
+            var declaringType = exception.GetType().GetProperty(nameof(Exception.Message))?.GetMethod?.DeclaringType;
+            return declaringType != null && TrustedMessageDeclaringTypes.Contains(declaringType);
+        }
+        catch (System.Reflection.AmbiguousMatchException)
+        {
+            return false;
+        }
+    }
 
     internal static void Enrich(DebugBundleEventEnvelope envelope, bool captureEvidence = false, bool fatal = false)
     {
